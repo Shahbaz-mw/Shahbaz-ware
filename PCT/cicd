@@ -1,5 +1,5 @@
 pipeline {
-    agent any
+    agent none
 
     environment {
 
@@ -32,6 +32,8 @@ pipeline {
         // ==============================
         JANAADHAAR_IMAGE_NAME = "pcts2/janaadhaar"
         JANAADHAAR_ARTIFACT_NAME = "janaadhaar-${BUILD_NUMBER}.tar"
+        PRASAVWATCH_IMAGE_NAME = "pcts2/prasavwatch"
+        PRASAVWATCH_ARTIFACT_NAME = "prasavwatch-${BUILD_NUMBER}.tar"
 
         // ==============================
         // Application Server
@@ -53,6 +55,7 @@ pipeline {
         // Checkout
         // ==============================
         stage('Checkout') {
+            agent any
             steps {
                 git(
                     branch: "${GIT_BRANCH}",
@@ -66,6 +69,7 @@ pipeline {
         // Build Identity Image
         // ==============================
         stage('Build Identity Image') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -85,6 +89,7 @@ pipeline {
         // Build Master Image
         // ==============================
         stage('Build Master Image') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -104,6 +109,7 @@ pipeline {
         // Build DHS Image
         // ==============================
         stage('Build DHS Image') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -123,6 +129,7 @@ pipeline {
         // Build Medical Image
         // ==============================
         stage('Build Medical Image') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -142,6 +149,7 @@ pipeline {
         // Build JanAadhaar Image
         // ==============================
         stage('Build JanAadhaar Image') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -158,9 +166,25 @@ pipeline {
         }
 
         // ==============================
+        stage('Build PrasavWatch Image') {
+            agent any
+            steps {
+                sh '''
+                    set -e
+                    echo "Building PrasavWatch Docker Image"
+                    docker build \
+                        -t ${PRASAVWATCH_IMAGE_NAME}:${BUILD_NUMBER} \
+                        -f src/Services/PrasavWatch/Dockerfile .
+                    docker image inspect \
+                        ${PRASAVWATCH_IMAGE_NAME}:${BUILD_NUMBER} >/dev/null
+                '''
+            }
+        }
+
         // Create Identity Artifact
         // ==============================
         stage('Create Identity Artifact') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -179,6 +203,7 @@ pipeline {
         // Create Master Artifact
         // ==============================
         stage('Create Master Artifact') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -197,6 +222,7 @@ pipeline {
         // Create DHS Artifact
         // ==============================
         stage('Create DHS Artifact') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -215,6 +241,7 @@ pipeline {
         // Create Medical Artifact
         // ==============================
         stage('Create Medical Artifact') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -233,6 +260,7 @@ pipeline {
         // Create JanAadhaar Artifact
         // ==============================
         stage('Create JanAadhaar Artifact') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -248,12 +276,27 @@ pipeline {
         }
 
         // ==============================
+        stage('Create PrasavWatch Artifact') {
+            agent any
+            steps {
+                sh '''
+                    set -e
+                    rm -f "${PRASAVWATCH_ARTIFACT_NAME}"
+                    docker save \
+                        -o "${PRASAVWATCH_ARTIFACT_NAME}" \
+                        "${PRASAVWATCH_IMAGE_NAME}:${BUILD_NUMBER}"
+                    ls -lh "${PRASAVWATCH_ARTIFACT_NAME}"
+                '''
+            }
+        }
+
         // Archive All Artifacts
         // ==============================
         stage('Archive Artifacts') {
+            agent any
             steps {
                 archiveArtifacts(
-                    artifacts: 'identityservice-*.tar,master-*.tar,dhs-*.tar,medical-*.tar,janaadhaar-*.tar',
+                    artifacts: 'identityservice-*.tar,master-*.tar,dhs-*.tar,medical-*.tar,janaadhaar-*.tar,prasavwatch-*.tar',
                     fingerprint: true
                 )
             }
@@ -263,9 +306,10 @@ pipeline {
         // Deployment Approval
         // ==============================
         stage('Approval for Deployment') {
+            agent none
             steps {
                 input(
-                    message: "Approve deployment of Identity + Master + DHS + Medical + JanAadhaar build ${BUILD_NUMBER}?",
+                    message: "Approve deployment of Identity + Master + DHS + Medical + JanAadhaar + PrasavWatch build ${BUILD_NUMBER}?",
                     ok: "Approve Deployment"
                 )
             }
@@ -275,6 +319,7 @@ pipeline {
         // Copy All Artifacts
         // ==============================
         stage('Copy Artifacts to Application Server') {
+            agent any
             steps {
                 sh '''
                     set -e
@@ -299,7 +344,10 @@ pipeline {
                     scp "${JANAADHAAR_ARTIFACT_NAME}" \
                         "${APP_SERVER}:${DEPLOY_DIR}/"
 
-                    echo "All five artifacts copied successfully."
+                    echo "Copying PrasavWatch artifact..."
+                    scp "${PRASAVWATCH_ARTIFACT_NAME}" \
+                        "${APP_SERVER}:${DEPLOY_DIR}/"
+                    echo "All six artifacts copied successfully."
                 '''
             }
         }
@@ -308,11 +356,12 @@ pipeline {
         // Deploy Backend
         // ==============================
         stage('Deploy Backend') {
+            agent any
             steps {
                 sh '''
                     set -xve
 
-                    echo "Deploying all five backend microservices..."
+                    echo "Deploying all six backend microservices..."
 
                     ssh "${APP_SERVER}" \
                         "${DEPLOY_SCRIPT} ${BUILD_NUMBER}"
@@ -345,6 +394,8 @@ pipeline {
 
             echo "JanAadhaar Image   : ${JANAADHAAR_IMAGE_NAME}:${BUILD_NUMBER}"
             echo "JanAadhaar Artifact: ${JANAADHAAR_ARTIFACT_NAME}"
+            echo "PrasavWatch Image   : ${PRASAVWATCH_IMAGE_NAME}:${BUILD_NUMBER}"
+            echo "PrasavWatch Artifact: ${PRASAVWATCH_ARTIFACT_NAME}"
         }
 
         failure {
@@ -358,15 +409,20 @@ pipeline {
         }
 
         always {
-            sh '''
-                echo "Cleaning Jenkins workspace Docker artifacts..."
+            script {
+                node {
+                    sh '''
+                        echo "Cleaning Jenkins workspace Docker artifacts..."
 
-                rm -f identityservice-*.tar || true
-                rm -f master-*.tar || true
-                rm -f dhs-*.tar || true
-                rm -f medical-*.tar || true
-                rm -f janaadhaar-*.tar || true
-            '''
+                        rm -f identityservice-*.tar || true
+                        rm -f master-*.tar || true
+                        rm -f dhs-*.tar || true
+                        rm -f medical-*.tar || true
+                        rm -f janaadhaar-*.tar || true
+                        rm -f prasavwatch-*.tar || true
+                    '''
+                }
+            }
         }
     }
 }
