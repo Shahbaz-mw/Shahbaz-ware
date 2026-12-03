@@ -1,4 +1,5 @@
 root@applictionvm2:~# cat deploy-backend-sa.sh
+
 #!/bin/bash
 
 set -Eeuo pipefail
@@ -17,6 +18,7 @@ MASTER_IMAGE="pcts2/master:${BUILD_NUMBER}"
 DHS_IMAGE="pcts2/dhs:${BUILD_NUMBER}"
 MEDICAL_IMAGE="pcts2/medical:${BUILD_NUMBER}"
 JANAADHAAR_IMAGE="pcts2/janaadhaar:${BUILD_NUMBER}"
+PRASAVWATCH_IMAGE="pcts2/prasavwatch:${BUILD_NUMBER}"
 
 # ==============================
 # Docker Artifacts
@@ -26,6 +28,7 @@ MASTER_TAR="$DEPLOY_DIR/master-${BUILD_NUMBER}.tar"
 DHS_TAR="$DEPLOY_DIR/dhs-${BUILD_NUMBER}.tar"
 MEDICAL_TAR="$DEPLOY_DIR/medical-${BUILD_NUMBER}.tar"
 JANAADHAAR_TAR="$DEPLOY_DIR/janaadhaar-${BUILD_NUMBER}.tar"
+PRASAVWATCH_TAR="$DEPLOY_DIR/prasavwatch-${BUILD_NUMBER}.tar"
 
 echo "========================================"
 echo "PCTS2 Backend Deployment"
@@ -68,7 +71,8 @@ for ARTIFACT in \
     "$MASTER_TAR" \
     "$DHS_TAR" \
     "$MEDICAL_TAR" \
-    "$JANAADHAAR_TAR"; do
+    "$JANAADHAAR_TAR" \
+    "$PRASAVWATCH_TAR"; do
 
     if [ ! -s "$ARTIFACT" ]; then
         echo "ERROR: Artifact missing or empty: $ARTIFACT"
@@ -111,18 +115,23 @@ echo
 echo "Loading JanAadhaar image..."
 docker load -i "$JANAADHAAR_TAR"
 
+echo
+echo "Loading PrasavWatch image..."
+docker load -i "$PRASAVWATCH_TAR"
+
 # ==============================
 # Verify Docker Images
 # ==============================
 echo
-echo "Verifying all five Docker images..."
+echo "Verifying all six Docker images..."
 
 for IMAGE in \
     "$IDENTITY_IMAGE" \
     "$MASTER_IMAGE" \
     "$DHS_IMAGE" \
     "$MEDICAL_IMAGE" \
-    "$JANAADHAAR_IMAGE"; do
+    "$JANAADHAAR_IMAGE" \
+    "$PRASAVWATCH_IMAGE"; do
 
     if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
         echo "ERROR: Required image not found: $IMAGE"
@@ -146,6 +155,7 @@ for SERVICE in \
     dhs \
     medical \
     janaadhaar \
+    prasavwatch \
     backend-gateway; do
 
     if ! grep -Fxq "$SERVICE" <<< "$SERVICES"; then
@@ -157,13 +167,13 @@ for SERVICE in \
 done
 
 echo
-echo "All five services and the gateway are configured."
+echo "All six services and the gateway are configured."
 
 # ==============================
 # Deploy All Services
 # ==============================
 echo
-echo "Starting all five microservices and gateway..."
+echo "Starting all six microservices and gateway..."
 
 # Do not run docker compose down.
 # Existing containers are not deliberately stopped first.
@@ -173,6 +183,7 @@ IMAGE_TAG="$BUILD_NUMBER" docker compose up -d \
     dhs \
     medical \
     janaadhaar \
+    prasavwatch \
     backend-gateway
 
 # ==============================
@@ -181,6 +192,22 @@ IMAGE_TAG="$BUILD_NUMBER" docker compose up -d \
 echo
 echo "Waiting for containers to initialize..."
 sleep 5
+
+# ==============================
+# Reload Nginx Gateway
+# ==============================
+echo
+echo "Reloading Nginx Gateway..."
+
+if docker ps --format '{{.Names}}' | grep -qx 'pcts-backend-gateway'; then
+    docker exec pcts-backend-gateway nginx -t
+    docker exec pcts-backend-gateway nginx -s reload
+    echo "Nginx Gateway reloaded."
+else
+    echo "ERROR: Nginx Gateway container is not running!"
+    docker ps -a
+    exit 1
+fi
 
 # ==============================
 # Container Status
@@ -206,7 +233,8 @@ for CONTAINER in \
     pcts-master \
     pcts-dhs \
     pcts-medical \
-    pcts-janaadhaar; do
+    pcts-janaadhaar \
+    pcts-prasavwatch; do
 
     if docker inspect "$CONTAINER" >/dev/null 2>&1; then
         docker inspect "$CONTAINER" \
@@ -249,6 +277,12 @@ echo "Recent JanAadhaar Logs"
 echo "========================================"
 docker logs --tail 30 pcts-janaadhaar || true
 
+echo
+echo "========================================"
+echo "Recent PrasavWatch Logs"
+echo "========================================"
+docker logs --tail 30 pcts-prasavwatch || true
+
 # ==============================
 # Deployment Complete
 # ==============================
@@ -256,6 +290,5 @@ echo
 echo "========================================"
 echo "Deployment command completed"
 echo "Build: ${BUILD_NUMBER}"
-echo "Services: Identity, Master, DHS, Medical, JanAadhaar"
+echo "Services: Identity, Master, DHS, Medical, JanAadhaar, PrasavWatch"
 echo "========================================"
-
