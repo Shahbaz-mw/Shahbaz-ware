@@ -1,3 +1,4 @@
+root@applictionvm2:~/backend/PCTS2.0-Backend/docker# cat nginx-backend.conf
 # Docker internal DNS: re-resolve container IPs when they change
 resolver 127.0.0.11 valid=10s ipv6=off;
 
@@ -159,7 +160,7 @@ server {
     # LEGACY (un-prefixed) API ROUTES -> MEDICAL
     # Add new Medical controllers to this list.
     # ==========================================================
-    location ~* ^/api/(j1-registration|anc|delivery|ubt|discharge|abortion|infant-death|maternal-death|pnc)(/|$) {
+    location ~* ^/api/(j1-registration|anc|delivery|ubt|discharge|abortion|infant-death|maternal-death|pnc|hbyc)(/|$) {
         proxy_pass http://$medical_up;
     }
 
@@ -175,7 +176,7 @@ server {
     # LEGACY (un-prefixed) API ROUTES -> PRASAVWATCH
     # Add new PrasavWatch controllers to this list.
     # ==========================================================
-    location ~* ^/api/(due-list|prasav-admission|Login|cases|common)(/|$) {
+    location ~* ^/api/(due-list|prasav-admission|Login|cases|common|OtherUnitOtp)(/|$) {
         proxy_pass http://$prasavwatch_up;
     }
 
